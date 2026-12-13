@@ -45,6 +45,7 @@ export interface LaunchOptions {
   rt: string
   mipBias: number | null
   subrenderWorkers: number
+  fsrVersion: 'auto' | '3.1' | '4'
   pipelineWorkers: number
   translationWorkers: number
   lazyPipelines: boolean

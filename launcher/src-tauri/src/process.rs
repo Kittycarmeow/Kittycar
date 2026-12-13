@@ -239,6 +239,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DATA_DIR",
     "LARP_DLSS_PATH",
     "LARP_FSR_PATH",
+    "LARP_FSR_VERSION",
     "LARP_XESS_PATH",
     "LARP_STREAMLINE_DIR",
     "LARP_MNK_BINDINGS",
@@ -405,6 +406,7 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     child
         .env("LARP_DLSS_PATH", dlss_dir)
         .env("LARP_FSR_PATH", fsr_dir)
+        .env("LARP_FSR_VERSION", &config.launch.fsr_version)
         .env("LARP_XESS_PATH", &xess_dir);
     if let Some(ref dir) = streamline_dir {
         child.env("LARP_STREAMLINE_DIR", dir);

@@ -233,8 +233,33 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
     let version = title_version(desc);
     let mut version_desc = UpscaleVersion { header: Header::new(ffx::CREATE_UPSCALE_VERSION), version: version.unwrap_or(0) };
+    let requested = std::env::var("LARP_FSR_VERSION").ok();
+    let mut override_desc = requested
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("auto"))
+        .and_then(|value| {
+            let versions = ffx::versions(ffx::CREATE_UPSCALE);
+            let prefix = format!("{value}.");
+            let selected = versions.into_iter().find(|(_, name)| name == value || name.starts_with(&prefix));
+            if let Some((id, name)) = selected {
+                tracing::info!(requested = value, selected = %name, "FSR: selected upscaler version");
+                Some(ffx::OverrideVersion {
+                    header: Header::new(ffx::OVERRIDE_VERSION),
+                    version_id: id,
+                })
+            } else {
+                tracing::warn!(requested = value, "FSR: requested upscaler unavailable, using runtime default");
+                None
+            }
+        });
     if version.is_some() {
+        if let Some(override_desc) = override_desc.as_mut() {
+            version_desc.header.next = &mut override_desc.header;
+        }
         backend.header.next = &mut version_desc.header;
+    } else if let Some(override_desc) = override_desc.as_mut() {
+        backend.header.next = &mut override_desc.header;
     }
     let mut create = CreateUpscale {
         header: Header { kind: ffx::CREATE_UPSCALE, next: &mut backend.header },

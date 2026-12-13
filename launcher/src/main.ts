@@ -1208,6 +1208,11 @@ function renderQuickGraphicsInner(): string {
         renderSegmentedHtml('setting', 'upscaler', up, segmentedTitleControls.upscaler) +
           renderUpscalerModeSelectHtml('quick-upscaler-mode', up === 'off'),
       )}
+      ${up === 'fsr' ? row(
+        'FSR version',
+        'Selects the upscaler on the next game launch.',
+        renderFsrVersionSelect(),
+      ) : ''}
       ${row(
         t('Frame generation'),
         !fgOff && gen === 'xess' && !isIntelGpu()
@@ -1552,7 +1557,16 @@ function renderPathSettingRow(key: keyof Paths): string {
     </div>`
 }
 
+function renderFsrVersionSelect(): string {
+  const choices = [['auto', 'Auto'], ['3.1', 'FSR 3.1'], ['4', 'FSR 4']]
+  const options = choices.map(([value, label]) =>
+    `<option value="${value}"${config.launch.fsrVersion === value ? ' selected' : ''}>${label}</option>`,
+  ).join('')
+  return `<select id="quick-fsr-version" class="select-native" data-option="fsrVersion" aria-label="FSR version">${options}</select>`
+}
+
 function renderFieldByKey(key: string): string {
+  if (key === 'fsrVersion' && settingValue('upscaler') !== 'fsr') return ''
   const def = definitions.get(key)
   if (def) return renderTitleSettingRow(def)
   const lf = launchFields.find(f => f.key === key)

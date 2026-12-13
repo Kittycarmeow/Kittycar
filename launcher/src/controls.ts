@@ -234,6 +234,13 @@ export const launchFields: LaunchFieldMeta[] = [
     choices: [['0', 'Auto']],
   },
   {
+    key: 'fsrVersion',
+    label: 'FSR version',
+    description: 'Selects the FSR upscaler when the game launches. Auto uses the runtime default. Kittycar uses the default if the selected version is unavailable.',
+    control: 'select',
+    choices: [['auto', 'Auto'], ['3.1', 'FSR 3.1'], ['4', 'FSR 4']],
+  },
+  {
     key: 'subrenderWorkers',
     label: 'Subrender Workers',
     description: 'The game has 5–8 slots for recording commands. Compilation and translation use separate pools.',
@@ -470,6 +477,7 @@ export const worldFields: string[] = ['draw_scale', 'crowd_density', 'traffic_de
 /** Dedicated Upscaling & Frame Gen tab fields. */
 export const upscalingTabFields: string[] = [
   'upscaler',
+  'fsrVersion',
   'upscaler_mode',
   'dlssPreset',
   'ray_reconstruction',

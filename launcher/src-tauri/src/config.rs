@@ -53,6 +53,7 @@ pub struct LaunchOptions {
     pub rt: String,
     pub mip_bias: Option<f32>,
     pub subrender_workers: u8,
+    pub fsr_version: String,
     pub pipeline_workers: u8,
     pub translation_workers: u8,
     pub lazy_pipelines: bool,
@@ -91,6 +92,7 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             subrender_workers: 8,
+            fsr_version: "auto".into(),
             pipeline_workers: 0,
             translation_workers: 0,
             lazy_pipelines: false,
@@ -288,6 +290,7 @@ impl Config {
 
     pub fn validate(&self) -> Result<()> {
         let options = &self.launch;
+        ensure!(matches!(options.fsr_version.as_str(), "auto" | "3.1" | "4"), "Choose Auto, FSR 3.1, or FSR 4");
         ensure!(
             matches!(options.console.as_str(), "series-x" | "series-s"),
             "Choose a console"
