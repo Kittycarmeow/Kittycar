@@ -1,0 +1,10 @@
+Kittycar by xeo · Radeon Edition 1.4.0 · modified 13 December 2026
+Independent derivative of VGLALALA/vodka-rdna v1.4.0, based on skuza-oss/vodka and larp.
+https://github.com/VGLALALA/vodka-rdna/tree/v1.4.0
+https://github.com/skuza-oss/vodka
+FSR provider selection adapted from LarpCity AMD v1.3.1, crates/larp-gpu/src/fsr.rs
+https://github.com/larpcity/larp/tree/87f901788e88df0760a3dc486fed022a2755e2e5
+The replacement shader package uses the v0.6.1 release listed in scripts/get-runtimes.ps1.
+Changes include the local launcher identity, icon and interface, independent configuration, disabled release updater, a default FSR 3.1.6 preference and the Radeon profile.
+See LICENSE and the third-party notices in this directory and Source. Vendor runtimes retain their respective licenses. Third-party runtimes are downloaded separately.
+
