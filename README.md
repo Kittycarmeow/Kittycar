@@ -1,29 +1,65 @@
-# Kittycar by xeo
+<div align="center">
+  <img src="launcher/src/kittycar.png" alt="Kittycar cat icon" width="110">
+  <h1>Kittycar by xeo</h1>
+  <p>A Windows D3D12 compatibility layer and launcher tuned for AMD Radeon.</p>
+  <p>
+    <a href="https://github.com/Kittycarmeow/Kittycar/releases/latest/download/Kittycar-Setup.exe"><strong>Download Windows setup</strong></a>
+    · <a href="https://github.com/Kittycarmeow/Kittycar/releases">Release notes</a>
+    · <a href="https://github.com/Kittycarmeow/Kittycar/issues">Report an issue</a>
+  </p>
+</div>
 
-Windows x64 launcher and graphics runtime for AMD Radeon cards. This fork keeps multithreaded command processing, uses the upstream FSR provider selection and offers separate controls for shader compilation and command translation.
+Kittycar is based on VODKA-RDNA and LarpCity. It runs a supported Xbox Series title from your own game files and provides a desktop launcher for graphics, runtimes and controls. The download contains the compatibility layer and launcher.
 
-## Install
-1. Run **Kittycar-Setup.exe** from Releases. The unsigned installer installs for the current Windows user. It includes the launcher and engine.
-2. Choose your own game folder under **Settings → Game & Paths**. If prompted, select the installed **kittycar.exe** beside the launcher.
-3. Open **Runtimes → Install All Missing**. For XeSS frame generation, install Intel XeSS separately on that page.
-4. Select **Play**. The first shader compilation can take several minutes.
+## Features
 
-No game files, keys, personal saves or third-party runtime downloads are included. The default profile folder is `%APPDATA%\app.kittycar.desktop`. The uninstaller leaves downloaded runtimes, settings, caches and saves in place.
+- **Radeon graphics.** Hardware ray tracing, AMD FSR upscaling and optional FSR or XeSS frame generation. FSR 4.1.2 was verified on an RX 6750 XT at 1080p. Available providers depend on your GPU and installed runtimes.
+- **CPU tuning.** Separate controls for shader compilation and command translation, plus the engine's command recording workers.
+- **Keyboard and mouse.** An editable LarpCity-style preset in the keyboard and mouse launcher update.
+- **Radeon profile.** Series S at 1080p with FSR Ultra Quality and four LarpCity settings for sun and moving shadows.
 
-## Graphics and CPU
-The included [Radeon profile](packaging/Radeon.ini) targets 1080p with FSR Ultra Quality and XeSS 2×. To use it, close the launcher and game, back up your existing settings.ini, then copy Radeon.ini as data/7952987A/settings.ini under your profile. Setup applies this profile on a fresh install. It uses four LarpCity settings for sunlight and shadows. Upscaling and other graphics use the VODKA-RDNA baseline. Select FSR in the launcher to use AMD FSR 4.1 where the installed FidelityFX runtime and GPU support it. The runtime selects the compatible provider automatically.
+## Quick start
 
-**Settings → Advanced** lets you choose Auto or an explicit number of CPU threads for each pool. The maximum depends on the CPU and the engine limits of 24 compilation and 32 translation threads. Subrender Workers controls a separate set of 5–8 recording slots. Auto is recommended on AMD because more than eight concurrent pipeline builds can crash some drivers. More threads may reduce performance. Restart the game after changes.
+1. Download and run [Kittycar-Setup.exe](https://github.com/Kittycarmeow/Kittycar/releases/latest/download/Kittycar-Setup.exe). The installer is unsigned and installs for the current Windows user.
+2. Open Kittycar and select your game folder in **Settings → Game & Paths**. If prompted, select **kittycar.exe** beside the launcher.
+3. In **Runtimes**, choose **Install All Missing**. Install **Intel XeSS** separately there if you want XeSS frame generation.
+4. Choose **Play**. The first launch can spend several minutes compiling shaders. Later launches reuse the cache.
+
+The release page includes the installer checksum. Your configuration, shader cache and saves live under `%APPDATA%\app.kittycar.desktop`. Setup keeps an existing profile. The uninstaller leaves your settings and saves in place.
+
+### Keyboard and mouse update
+
+Download the [updated launcher EXE](https://github.com/Kittycarmeow/Kittycar/releases/tag/v1.4.1-keybinds.1) after installing Kittycar 1.4.1. Close Kittycar, replace **Kittycar-Launcher.exe** in the installation folder, then open **Settings → Keybinds → Use LarpCity-style controls**.
+
+With the game's **Classic** controller scheme, Space sprints, B jumps, Shift crouches and Ctrl reloads. Mouse aim and fire are available. The preset is stored in a separate file, and some actions share a controller button, including crouch and horn.
+
+## Requirements and tuning
+
+- **Windows x64** on an **x86-64-v3 CPU** with AVX2.
+- **D3D12 GPU and driver** with Shader Model 6.6, mesh shaders and hardware ray tracing support.
+- **Microsoft Edge WebView2** for the launcher and supported game files you supply.
+
+Series S is the included Radeon profile. FSR Ultra Quality trades some render resolution for performance. If you need the default settings again, the [Radeon profile](packaging/Radeon.ini) is included in setup as `Radeon.ini`. Back up your existing `settings.ini` before replacing it under `%APPDATA%\app.kittycar.desktop\data\7952987A`.
+
+In **Settings → Advanced**, start with **Auto** for shader compilation and command translation. The upper limits are 24 and 32 threads respectively, subject to CPU availability. More than eight simultaneous pipeline compilations can cause driver crashes on some Radeon setups. Subrender Workers is a separate pool with five to eight recording slots.
+
+## Known issues and reporting
+
+Black stair-step outlines around foliage against the sky were reproduced at the same intersection in Kittycar and LarpCity on an RX 6750 XT. The artifact persisted with FSR and frame generation off.
+
+For a graphics report, include the Kittycar version, GPU and driver, console profile, resolution, upscaler and frame generation settings. A screenshot and the in-game location make the issue easier to reproduce. Launcher logs are under `%APPDATA%\app.kittycar.desktop\logs`. Review logs for personal paths before posting them.
 
 ## Build from source
-Use PowerShell 7.3+, Rust 1.98.1 for x64 MSVC, Visual Studio 2022 C++ Build Tools, Windows SDK 10.0.26100, Node 24 and pnpm 11. Close the game and launcher. Run the following from the repository root in a dedicated build directory. Output goes to the parent directory.
+
+Use PowerShell 7.3+, Rust 1.98.1 with the x64 MSVC target, Visual Studio 2022 C++ Build Tools, Windows SDK 10.0.26100, Node.js 24 and pnpm 11. Install NSIS 3.11 if you also want the setup executable.
 
 ```powershell
 ./Build.ps1
 makensis.exe packaging/Kittycar.nsi
 ```
 
-The second step uses NSIS 3.11 to create the installer. The engine uses x86-64-v3 and release LTO. The Tauri launcher has no automatic upstream update channel.
+The executables are written to the parent directory. The engine uses x86-64-v3 and release LTO. Download updates from Kittycar Releases.
 
 ## Credits and license
-See [source history and modifications](notices/Provenance.txt), [GPL license](LICENSE) and [third-party notices](notices). The user-supplied cat mark is included for the launcher and setup. This independent project is unaffiliated with the game publisher.
+
+Kittycar is maintained by **xeo**. Thanks to the VODKA-RDNA, VODKA and LarpCity contributors. See the [upstream credits and changes](notices/Provenance.txt), [GPLv3 license](LICENSE) and [third-party notices](notices). Kittycar is an independent project unaffiliated with the game publisher.
