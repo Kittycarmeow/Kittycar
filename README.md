@@ -15,7 +15,7 @@ Kittycar is based on VODKA-RDNA and LarpCity. It runs a supported Xbox Series ti
 
 - **Radeon graphics.** Hardware ray tracing, AMD FSR upscaling and optional FSR or XeSS frame generation. FSR 4.1.2 was verified on an RX 6750 XT at 1080p. Available providers depend on your GPU and installed runtimes.
 - **CPU tuning.** Separate controls for shader compilation and command translation, plus the engine's command recording workers.
-- **Keyboard and mouse.** An editable LarpCity-style preset in the keyboard and mouse launcher update.
+- **Keyboard and mouse.** An editable LarpCity-style preset in the Keybinds tab.
 - **Radeon profile.** Series S at 1080p with FSR Ultra Quality and four LarpCity settings for sun and moving shadows.
 
 ## Quick start
@@ -29,7 +29,7 @@ The release page includes the installer checksum. Your configuration, shader cac
 
 ### Keyboard and mouse update
 
-Download the [updated launcher EXE](https://github.com/Kittycarmeow/Kittycar/releases/tag/v1.4.1-keybinds.1) after installing Kittycar 1.4.1. Close Kittycar, replace **Kittycar-Launcher.exe** in the installation folder, then open **Settings → Keybinds → Use LarpCity-style controls**.
+The latest setup includes the updated launcher. Open **Settings → Keybinds → Use LarpCity-style controls**. For an existing installation, you can also [download just the launcher EXE](https://github.com/Kittycarmeow/Kittycar/releases/latest/download/Kittycar-Launcher.exe) and replace the current launcher while it is closed.
 
 With the game's **Classic** controller scheme, Space sprints, B jumps, Shift crouches and Ctrl reloads. Mouse aim and fire are available. The preset is stored in a separate file, and some actions share a controller button, including crouch and horn.
 
