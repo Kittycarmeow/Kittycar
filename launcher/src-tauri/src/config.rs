@@ -53,6 +53,9 @@ pub struct LaunchOptions {
     pub rt: String,
     pub mip_bias: Option<f32>,
     pub subrender_workers: u8,
+    pub heap_direct: bool,
+    pub join_wake: bool,
+    pub wait_spin_us: u8,
     pub fsr_version: String,
     pub pipeline_workers: u8,
     pub translation_workers: u8,
@@ -92,6 +95,9 @@ impl Default for LaunchOptions {
             rt: "hardware".into(),
             mip_bias: None,
             subrender_workers: 8,
+            heap_direct: true,
+            join_wake: false,
+            wait_spin_us: 0,
             fsr_version: "auto".into(),
             pipeline_workers: 0,
             translation_workers: 0,
@@ -290,6 +296,7 @@ impl Config {
 
     pub fn validate(&self) -> Result<()> {
         let options = &self.launch;
+        ensure!(matches!(options.wait_spin_us, 0 | 10 | 25 | 50 | 100 | 200), "Choose a listed wait polling duration");
         ensure!(matches!(options.fsr_version.as_str(), "auto" | "3.1" | "4"), "Choose Auto, FSR 3.1, or FSR 4");
         ensure!(
             matches!(options.console.as_str(), "series-x" | "series-s"),

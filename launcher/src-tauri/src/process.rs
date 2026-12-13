@@ -239,6 +239,9 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DATA_DIR",
     "LARP_DLSS_PATH",
     "LARP_FSR_PATH",
+    "LARP_HEAP_DIRECT",
+    "LARP_JOIN_WAKE",
+    "LARP_WAIT_SPIN_US",
     "LARP_FSR_VERSION",
     "LARP_XESS_PATH",
     "LARP_STREAMLINE_DIR",
@@ -406,6 +409,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     child
         .env("LARP_DLSS_PATH", dlss_dir)
         .env("LARP_FSR_PATH", fsr_dir)
+        .env("LARP_HEAP_DIRECT", if config.launch.heap_direct { "1" } else { "0" })
+        .env("LARP_JOIN_WAKE", if config.launch.join_wake { "1" } else { "0" })
+        .env("LARP_WAIT_SPIN_US", config.launch.wait_spin_us.to_string())
         .env("LARP_FSR_VERSION", &config.launch.fsr_version)
         .env("LARP_XESS_PATH", &xess_dir);
     if let Some(ref dir) = streamline_dir {
@@ -1483,6 +1489,31 @@ mod tests {
         }
         assert!(closed, "end of prepare_command");
         keys
+    }
+
+    #[test]
+    fn performance_settings_migrate_and_reach_engine() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let mut config = Config::default();
+        config.paths.game_dir = root.join("game");
+        config.paths.larp_exe = root.join("kittycar.exe");
+        config.paths.cache_dir = root.join("cache");
+        config.paths.data_dir = root.join("data");
+        fs::create_dir_all(&config.paths.game_dir).unwrap();
+        fs::write(config.paths.game_dir.join(GAME_EXE), b"exe").unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        config.launch = serde_json::from_str("{}").unwrap();
+        for expected in [["1", "0", "0"], ["0", "1", "25"]] {
+            let child = prepare_command(&config, root, Kind::Play).unwrap();
+            let env: std::collections::HashMap<_, _> = child.get_envs().collect();
+            for (key, val) in ["LARP_HEAP_DIRECT", "LARP_JOIN_WAKE", "LARP_WAIT_SPIN_US"].into_iter().zip(expected) {
+                assert_eq!(env[std::ffi::OsStr::new(key)], Some(std::ffi::OsStr::new(val)));
+            }
+            config.launch.heap_direct = false;
+            config.launch.join_wake = true;
+            config.launch.wait_spin_us = 25;
+        }
     }
 
     #[test]

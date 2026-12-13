@@ -14,6 +14,8 @@ Kittycar is based on VODKA-RDNA and LarpCity. It runs a supported Xbox Series ti
 ## Features
 
 - **Radeon graphics.** Hardware ray tracing, AMD FSR upscaling and optional FSR or XeSS frame generation. FSR 4.1.2 was verified on an RX 6750 XT at 1080p. Available providers depend on your GPU and installed runtimes. With FSR selected, choose **Auto**, **FSR 3.1**, or **FSR 4** in **FSR version** and restart the game. Auto lets the runtime choose. An unavailable selection falls back to its default. The option affects upscaling only. In the launcher log, the FSR context line shows the provider actually running.
+- **Direct GPU uploads.** Kittycar tries direct writes on compatible D3D12 devices and falls back to the copy queue. To compare modes, change **Settings → Advanced → Direct GPU uploads** and restart the game.
+- **Experimental CPU options.** Leave **Wake idle workers** and **CPU wait polling** off initially. Try one at a time in the same scene and compare frame times. Polling can increase CPU use. Worker wakeups require a recognized game build. Based on [VODKA-RDNA #79](https://github.com/VGLALALA/vodka-rdna/pull/79) from [Revive #106](https://github.com/VictoryX-dev/Revive/pull/106).
 - **CPU tuning.** Separate controls for shader compilation and command translation, plus the engine's command recording workers.
 - **Keyboard and mouse.** An editable LarpCity-style preset in the Keybinds tab.
 - **Radeon profile.** Series S at 1080p with FSR Ultra Quality and dynamic ray-traced shadows on and soft shadows set to High.

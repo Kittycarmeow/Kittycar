@@ -208,6 +208,25 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'heapDirect',
+    label: 'Direct GPU uploads',
+    description: 'Write eligible data directly to GPU memory when supported. Turn off to use the copy queue if you see glitches or slower frames.',
+    control: 'toggle',
+  },
+  {
+    key: 'joinWake',
+    label: 'Wake idle workers (experimental)',
+    description: 'Wake sleeping workers when jobs are waiting on supported game builds. May increase CPU use.',
+    control: 'toggle',
+  },
+  {
+    key: 'waitSpinUs',
+    label: 'CPU wait polling (experimental)',
+    description: 'Check briefly for completed work before putting a thread to sleep. Longer waits use more CPU and power. Start with Off.',
+    control: 'select',
+    choices: [['0', 'Off'], ['10', '10 µs'], ['25', '25 µs'], ['50', '50 µs'], ['100', '100 µs'], ['200', '200 µs']],
+  },
+  {
     key: 'asyncCompute',
     label: 'Async Compute Queue',
     description: 'Runs compute workloads on a dedicated D3D12 compute queue for higher 1% lows. Turn Off if you experience GPU device-removed crashes on older drivers.',
@@ -497,6 +516,9 @@ export const gameTabPathKeys: (keyof Paths)[] = ['gameDir', 'larpExe', 'dataDir'
 
 /** Advanced tuning fields moved cleanly out of everyday tabs. */
 export const advancedEngineFields: string[] = [
+  'heapDirect',
+  'joinWake',
+  'waitSpinUs',
   'asyncCompute',
   'lazyPipelines',
   'pipelineWorkers',

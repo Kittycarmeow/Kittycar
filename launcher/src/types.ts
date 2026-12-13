@@ -45,6 +45,9 @@ export interface LaunchOptions {
   rt: string
   mipBias: number | null
   subrenderWorkers: number
+  heapDirect: boolean
+  joinWake: boolean
+  waitSpinUs: number
   fsrVersion: 'auto' | '3.1' | '4'
   pipelineWorkers: number
   translationWorkers: number
