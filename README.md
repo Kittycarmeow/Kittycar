@@ -1,6 +1,6 @@
 # Kittycar by xeo
 
-Windows x64 launcher and graphics runtime for AMD Radeon cards. This fork keeps multithreaded command processing, adds an FSR 3.1.6 preference and offers separate controls for shader compilation and command translation.
+Windows x64 launcher and graphics runtime for AMD Radeon cards. This fork keeps multithreaded command processing, uses the upstream FSR provider selection and offers separate controls for shader compilation and command translation.
 
 ## Install
 1. Run **Kittycar-Setup.exe** from Releases. The unsigned installer installs for the current Windows user. It includes the launcher and engine.
@@ -11,7 +11,7 @@ Windows x64 launcher and graphics runtime for AMD Radeon cards. This fork keeps 
 No game files, keys, personal saves or third-party runtime downloads are included. The default profile folder is `%APPDATA%\app.kittycar.desktop`. The uninstaller leaves downloaded runtimes, settings, caches and saves in place.
 
 ## Graphics and CPU
-The included [Radeon profile](packaging/Radeon.ini) targets 1080p with FSR Ultra Quality and XeSS 2×. To use it, close the launcher and game, back up your existing settings.ini, then copy Radeon.ini as data/7952987A/settings.ini under your profile. The runtime prefers FSR 3.1.6 when available. Set LARP_FSR_VERSION to auto to use the runtime default.
+The included [Radeon profile](packaging/Radeon.ini) targets 1080p with FSR Ultra Quality and XeSS 2×. To use it, close the launcher and game, back up your existing settings.ini, then copy Radeon.ini as data/7952987A/settings.ini under your profile. Setup applies this profile on a fresh install. It uses four LarpCity settings for sunlight and shadows. Upscaling and other graphics use the VODKA-RDNA baseline. Select FSR in the launcher to use AMD FSR 4.1 where the installed FidelityFX runtime and GPU support it. The runtime selects the compatible provider automatically.
 
 **Settings → Advanced** lets you choose Auto or an explicit number of CPU threads for each pool. The maximum depends on the CPU and the engine limits of 24 compilation and 32 translation threads. Subrender Workers controls a separate set of 5–8 recording slots. Auto is recommended on AMD because more than eight concurrent pipeline builds can crash some drivers. More threads may reduce performance. Restart the game after changes.
 

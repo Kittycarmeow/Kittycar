@@ -4392,7 +4392,7 @@ function mountShell(): void {
             ).join('')}
           </nav>
           <div class="rail-footer">
-            <div class="kc-release"><i></i><span>Local build</span> 1.4.0</div>
+            <div class="kc-release"><i></i><span>Local build</span> 1.4.1</div>
           </div>
         </aside>
 
