@@ -117,6 +117,12 @@ fn save_bindings(
 }
 
 #[tauri::command]
+fn apply_larpcity_bindings(state: State<'_, Launcher>) -> Reply<bindings::BindingsPayload> {
+    let _lock = state.settings_io.lock().unwrap();
+    reply(bindings::load_larpcity_preset(&state.base))
+}
+
+#[tauri::command]
 fn reset_bindings(
     state: State<'_, Launcher>,
     bindings_path: PathBuf,
@@ -387,6 +393,7 @@ fn main() {
             load_bindings,
             save_bindings,
             reset_bindings,
+            apply_larpcity_bindings,
             start_process,
             stop_process,
             runtime_status,

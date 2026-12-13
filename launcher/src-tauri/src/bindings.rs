@@ -380,7 +380,8 @@ pub fn parse(text: &str) -> Result<Bindings> {
             continue;
         }
         let Some(action) = canonical_action(key) else {
-            bail!("bindings.ini line {line_no}: unknown binding '{key}'");
+            // Match the runtime: unknown keys belong to another input version.
+            continue;
         };
         seen_actions.insert(action);
         let entry = b.keys.entry(action.to_owned()).or_default();
@@ -550,7 +551,26 @@ pub fn load(path: &Path) -> Result<BindingsPayload> {
 
 pub fn save(path: &Path, bindings: Bindings) -> Result<BindingsPayload> {
     let clean = validate_and_normalize(bindings)?;
-    let ini = format_ini(&clean);
+    let mut ini = format_ini(&clean);
+    match fs::read_to_string(path) {
+        Ok(previous) => {
+            for line in previous.lines() {
+                let Some((key, _)) = line.split('#').next().unwrap_or("").split_once('=') else {
+                    continue;
+                };
+                let key = key.trim();
+                // Preserve fields that the editor does not own.
+                if canonical_action(key).is_none() && !ini.lines().any(|row| row.split_once('=')
+                    .is_some_and(|(known, _)| known.trim().eq_ignore_ascii_case(key)))
+                {
+                    ini.push_str(line);
+                    ini.push('\n');
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("Reading {}", path.display())),
+    }
     settings::atomic_write(path, ini.as_bytes())?;
     Ok(BindingsPayload {
         path: path.to_owned(),
@@ -559,9 +579,36 @@ pub fn save(path: &Path, bindings: Bindings) -> Result<BindingsPayload> {
     })
 }
 
+pub fn load_larpcity_preset(base: &Path) -> Result<BindingsPayload> {
+    let target = base.join("larpcity-bindings.ini");
+    if target.exists() {
+        return load(&target);
+    }
+    let input = include_str!("larpcity-bindings.ini");
+    let bindings = validate_and_normalize(parse(input)?)?;
+    settings::atomic_write(&target, input.as_bytes())?;
+    Ok(BindingsPayload { path: target, exists: true, bindings })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn larpcity_preset_and_legacy_actions() {
+        let temp = tempfile::tempdir().unwrap();
+        let preset = load_larpcity_preset(temp.path()).unwrap();
+        assert_eq!(preset.bindings.keys["A"], ["Space", "Enter"]);
+        assert_eq!(preset.bindings.keys["RT"], ["Mouse1", "X"]);
+        fs::write(&preset.path, format!("{}\nHorn = N\nAircraftGear = G\n", format_ini(&preset.bindings))).unwrap();
+        let mut loaded = load(&preset.path).unwrap().bindings;
+        loaded.keys.get_mut("A").unwrap().clear();
+        save(&preset.path, loaded).unwrap();
+        let saved = fs::read_to_string(&preset.path).unwrap();
+        assert!(saved.contains("Horn = N"));
+        assert!(saved.contains("AircraftGear = G"));
+        assert!(load(&preset.path).unwrap().bindings.keys["A"].is_empty());
+    }
 
     #[test]
     fn default_bindings_roundtrip_and_preserve_rockstar_pc_defaults() {

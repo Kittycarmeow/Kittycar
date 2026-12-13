@@ -1916,7 +1916,7 @@ function renderKeybindsTab(): string {
   }
   if (!bindingsState) {
     return `<div class="empty-state">${esc(bindingsError || 'Could not load bindings.ini.')}
-      <div style="margin-top:10px"><button type="button" class="btn sm" data-action="reload-bindings">${icons.refresh}<span>Retry</span></button></div>
+      <div style="margin-top:10px"><button type="button" class="btn sm" data-action="reload-bindings">${icons.refresh}<span>Retry</span></button> <button type="button" class="btn sm" data-action="larpcity-bindings">Use LarpCity-style controls</button></div>
     </div>`
   }
   const b = bindingsState
@@ -1998,6 +1998,7 @@ function renderKeybindsTab(): string {
         <span class="kb-toolbar-path" title="${esc(bindingsPath)}">${esc(bindingsPath || 'bindings.ini')}${bindingsExists ? '' : ' (will be created on edit)'}</span>
         <span class="kb-toolbar-hint">Click any binding to rebind with keyboard, mouse buttons (LMB–MB5), or scroll wheel. Esc cancels capture.</span>
       </div>
+      <button type="button" class="btn sm" data-action="larpcity-bindings">Use LarpCity-style controls</button>
       <button type="button" class="btn sm ghost" data-action="reload-bindings" title="Reload bindings.ini from disk">
         ${icons.refresh}<span>Reload</span>
       </button>
@@ -2006,7 +2007,7 @@ function renderKeybindsTab(): string {
     <div class="callout">
       <div class="callout-body">
         <span class="callout-icon">${icons.info}</span>
-        <span class="callout-text"><strong>In-game preset: Classic.</strong> Make sure GTA VI's in-game controller scheme (<strong>Pause → Settings → Controls</strong>) is set to <strong>Classic</strong> so <strong>Shift</strong> sprints, <strong>Ctrl</strong> crouches, <strong>Space</strong> jumps, and PC key prompts match your bindings.</span>
+        <span class="callout-text"><strong>In-game preset: Classic.</strong> Make sure GTA VI's in-game controller scheme (<strong>Pause → Settings → Controls</strong>) is set to <strong>Classic</strong> to match the action labels below.</span>
       </div>
     </div>
 
@@ -3629,6 +3630,18 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     }
     case 'reload-settings':
       await refreshSettings(true)
+      break
+    case 'larpcity-bindings':
+      try {
+        const preset = await invoke<BindingsPayload>('apply_larpcity_bindings')
+        const next = { ...config, paths: { ...config.paths, bindings: preset.path } }
+        await invoke<void>('save_config', { config: next })
+        config.paths.bindings = preset.path
+        await refreshBindings()
+        setNotice('LarpCity-style keyboard and mouse controls selected. Restart the game to apply.')
+      } catch (error) {
+        setNotice(error, true)
+      }
       break
     case 'reload-bindings':
       capturingBind = null
