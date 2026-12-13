@@ -10,7 +10,7 @@ OutFile "..\..\Kittycar-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Kittycar"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "1.4.2.0"
+VIProductVersion "1.4.2.1"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "xeo"
 VIAddVersionKey "FileDescription" "${APP} Setup"
@@ -46,6 +46,7 @@ graphics_profile_present:
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Kittycar by xeo.lnk" "$INSTDIR\Kittycar-Launcher.exe"
+  CreateShortcut "$DESKTOP\Kittycar by xeo.lnk" "$INSTDIR\Kittycar-Launcher.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${KEY}" "Publisher" "xeo"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.2"
@@ -55,6 +56,7 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext current
   Delete "$SMPROGRAMS\Kittycar by xeo.lnk"
+  Delete "$DESKTOP\Kittycar by xeo.lnk"
   Delete "$INSTDIR\Kittycar-Launcher.exe"
   Delete "$INSTDIR\kittycar.exe"
   Delete "$INSTDIR\LICENSE"
