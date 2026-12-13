@@ -1298,7 +1298,13 @@ pub(crate) fn created(p: Pending) -> Arc<Pending> {
     if !p.computes() && prior_draws().contains(p.key()) {
         p.mark_preload_drawn();
     }
-    if preload_on_creation(lazy, p.computes(), p.preload_tier()) {
+    // During play, warm newly created graphics PSOs on the background lane
+    // even in selective mode. Never expand the startup hold or speculate
+    // while over target. On-demand work always keeps its normal priority.
+    if preload_on_creation(lazy, p.computes(), p.preload_tier())
+        || (lazy && !bulk_building() && !crate::cardmem::near_limit()
+            && WAITING.load(Ordering::Relaxed) < 64)
+    {
         queue(&p);
     }
     if lazy && !p.computes() {
@@ -1799,6 +1805,10 @@ fn in_world_worker_cap() -> usize {
     })
 }
 
+fn background_cap(limit: usize, pressed: bool) -> usize {
+    if pressed { 1 } else { limit.max(1) }
+}
+
 fn in_world_requested_cap() -> usize {
     static CAP: OnceLock<usize> = OnceLock::new();
     *CAP.get_or_init(|| {
@@ -1825,7 +1835,7 @@ fn next(worker: usize, steady: usize) -> Option<Arc<Pending>> {
         // MiniXS #501: during gameplay (!bulk_building()), cap background QUEUED
         // workers to `in_world_worker_cap()` (2 on 6C/12T), while letting up to
         // `req_cap` (4 on 6C/12T) drain on-screen REQUESTED pipelines quickly.
-        let popped = if bulk_building() || worker < cap {
+        let popped = if bulk_building() || worker < background_cap(cap, crate::cardmem::near_limit()) {
             queue.pop(worker)
         } else if worker < req_cap {
             queue.pop_requested(worker)
@@ -2427,6 +2437,13 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1 << 30;
+
+    #[test]
+    fn background_queue_keeps_one_worker_under_pressure() {
+        assert_eq!(background_cap(3, false), 3);
+        assert_eq!(background_cap(3, true), 1);
+        assert_eq!(background_cap(0, false), 1);
+    }
 
     #[test]
     fn selective_startup_keeps_blocking_dispatches_and_draw_history() {

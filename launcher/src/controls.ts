@@ -239,6 +239,13 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'backgroundWorkers',
+    label: 'Background shader compiler',
+    description: 'Limits pipeline workers during gameplay. Auto uses 1–3 background threads. Low VRAM reduces background work to one thread. Requested pipelines take priority. Restart to apply.',
+    control: 'select',
+    choices: [['0', 'Auto'], ['1', '1 thread'], ['2', '2 threads'], ['3', '3 threads'], ['4', '4 threads']],
+  },
+  {
     key: 'pipelineWorkers',
     label: 'Shader compilation threads',
     description: 'Used on the next launch and in Prepare Shaders. Auto limits Radeon to 8 for stability. Higher values may cause driver crashes or increase memory use.',
@@ -521,6 +528,7 @@ export const advancedEngineFields: string[] = [
   'waitSpinUs',
   'asyncCompute',
   'lazyPipelines',
+  'backgroundWorkers',
   'pipelineWorkers',
   'translationWorkers',
   'subrenderWorkers',

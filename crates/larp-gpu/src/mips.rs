@@ -2071,7 +2071,21 @@ pub(crate) fn submission() {
     if LAST_TRIM_FRAME.load(Relaxed) == frame || LAST_TRIM_FRAME.swap(frame, Relaxed) == frame {
         return;
     }
-    with_mips(|m| m.store.trim());
+    with_mips(|m| {
+        m.store.trim();
+        if crate::cardmem::transition_active() {
+            // Only zero-user cached entries, oldest first. Bound the extra
+            // work per frame and keep a small cache for repeated reads.
+            let mut bytes = 0;
+            for _ in 0..16 {
+                if m.store.kept_bytes <= 32 << 20 || bytes >= 16 << 20 {
+                    break;
+                }
+                let Some(n) = m.store.drop_oldest(frame) else { break };
+                bytes += n;
+            }
+        }
+    });
     if compact_enabled() {
         check_compaction();
     }

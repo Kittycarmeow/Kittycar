@@ -502,14 +502,15 @@ fn spare_idle(empty_since: Option<u64>, now: u64) -> bool {
 /// The pool lock covers the age check and removal, so a racing allocation
 /// either gets the heap and clears its age or searches for another one.
 pub(crate) fn trim_idle_card_spare() {
-    if !crate::cardmem::tight_budget() || !crate::cardmem::figures().is_some_and(|f| f.used >= f.target()) {
+    if !crate::cardmem::near_limit() {
         return;
     }
     let now = crate::host::now_ms();
     let released = {
         let mut pools = pools();
+        let transition = crate::cardmem::transition_active();
         pools[Kind::Card as usize].heaps.iter_mut()
-            .find(|h| h.as_ref().is_some_and(|h| spare_idle(h.empty_since, now)))
+            .find(|h| h.as_ref().is_some_and(|h| h.empty() && (transition || spare_idle(h.empty_since, now))))
             .and_then(Option::take)
     };
     release(Kind::Card, released);

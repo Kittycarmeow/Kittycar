@@ -291,6 +291,9 @@ fn worker_override(value: u8, ceiling: usize) -> Option<String> {
     (value > 0).then(|| usize::from(value).min(ceiling).min(available).to_string())
 }
 fn apply_worker_options(child: &mut Command, launch: &config::LaunchOptions) {
+    if let Some(n) = worker_override(launch.background_workers, 4) {
+        child.env("LARP_IN_WORLD_PIPELINE_WORKERS", n);
+    }
     if let Some(n) = worker_override(launch.pipeline_workers, 24) {
         child.env("LARP_PIPELINE_WORKERS", n);
     }
@@ -1115,6 +1118,11 @@ pub fn check_version_change(base: &Path, cache_dir: &Path, current_version: &str
         .filter(|s| !s.is_empty());
     match recorded.as_deref() {
         Some(prev) if prev == current_version => false,
+        // 1.4.3 changes scheduling and memory management only. Shader keys are unchanged.
+        Some("1.4.2") if current_version == "1.4.3" => {
+            let _ = fs::write(&version_path, "1.4.3\n");
+            false
+        }
         Some(_) => {
             mark_recompile_after_update(base, cache_dir, current_version);
             true
@@ -1580,6 +1588,19 @@ mod tests {
     }
 
     #[test]
+    fn memory_update_keeps_existing_shader_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let cache = base.join("cache");
+        fs::create_dir_all(base.join("logs")).unwrap();
+        fs::create_dir_all(cache.join("shaders")).unwrap();
+        fs::write(base.join(LAST_VERSION_MARKER), "1.4.2").unwrap();
+        assert!(!check_version_change(base, &cache, "1.4.3"));
+        assert!(cache.join("shaders").is_dir());
+        assert_eq!(fs::read_to_string(base.join(LAST_VERSION_MARKER)).unwrap().trim(), "1.4.3");
+    }
+
+    #[test]
     fn unmanaged_larp_overrides_pass_through() {
         for key in [
             "LARP_PIPELINE_WORKERS",
@@ -1669,6 +1690,7 @@ fn kittycar_thread_controls() {
     prepare_jobs(&mut cmd, &launch);
     assert_eq!(cmd.get_envs().count(), 0);
     assert_eq!(cmd.get_args().count(), 0);
+    launch.background_workers = 2;
     launch.pipeline_workers = 20;
     launch.translation_workers = 12;
     let launch: config::LaunchOptions = serde_json::from_str(&serde_json::to_string(&launch).unwrap()).unwrap();
@@ -1676,6 +1698,7 @@ fn kittycar_thread_controls() {
     prepare_jobs(&mut cmd, &launch);
     let cpu = std::thread::available_parallelism().map_or(1, |n| n.get());
     let vars: std::collections::HashMap<_,_> = cmd.get_envs().map(|(k,v)|(k.to_string_lossy().into_owned(),v.unwrap().to_string_lossy().into_owned())).collect();
+    assert_eq!(vars["LARP_IN_WORLD_PIPELINE_WORKERS"], cpu.min(2).to_string());
     assert_eq!(vars["LARP_PIPELINE_WORKERS"], cpu.min(20).to_string());
     assert_eq!(vars["LARP_THIN_THREADS"], cpu.min(12).to_string());
     assert_eq!(cmd.get_args().last().unwrap().to_string_lossy(), cpu.min(20).to_string());

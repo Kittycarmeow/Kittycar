@@ -49,6 +49,7 @@ export interface LaunchOptions {
   joinWake: boolean
   waitSpinUs: number
   fsrVersion: 'auto' | '3.1' | '4'
+  backgroundWorkers: number
   pipelineWorkers: number
   translationWorkers: number
   lazyPipelines: boolean

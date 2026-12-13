@@ -3219,7 +3219,7 @@ function handleLaunchInput(target: HTMLInputElement | HTMLSelectElement, key: ke
   if (target instanceof HTMLInputElement) {
     if (target.type === 'checkbox') value = target.checked
     else if (target.type === 'number') value = target.value === '' ? null : target.valueAsNumber
-  } else if (key === 'waitSpinUs' || key === 'subrenderWorkers' || key === 'pipelineWorkers' || key === 'translationWorkers') {
+  } else if (key === 'backgroundWorkers' || key === 'waitSpinUs' || key === 'subrenderWorkers' || key === 'pipelineWorkers' || key === 'translationWorkers') {
     value = Number(target.value)
   }
   if (
@@ -4419,7 +4419,7 @@ function mountShell(): void {
             ).join('')}
           </nav>
           <div class="rail-footer">
-            <div class="kc-release"><i></i><span>Local build</span> 1.4.2</div>
+            <div class="kc-release"><i></i><span>Local build</span> 1.4.3</div>
           </div>
         </aside>
 

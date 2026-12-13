@@ -57,6 +57,7 @@ pub struct LaunchOptions {
     pub join_wake: bool,
     pub wait_spin_us: u8,
     pub fsr_version: String,
+    pub background_workers: u8,
     pub pipeline_workers: u8,
     pub translation_workers: u8,
     pub lazy_pipelines: bool,
@@ -99,6 +100,7 @@ impl Default for LaunchOptions {
             join_wake: false,
             wait_spin_us: 0,
             fsr_version: "auto".into(),
+            background_workers: 0,
             pipeline_workers: 0,
             translation_workers: 0,
             lazy_pipelines: false,
@@ -357,7 +359,7 @@ impl Config {
             (5..=8).contains(&options.subrender_workers),
             "Subrender workers must be between 5 and 8"
         );
-        ensure!(options.pipeline_workers <= 24 && options.translation_workers <= 32, "Thread count outside the supported range");
+        ensure!(options.background_workers <= 4 && options.pipeline_workers <= 24 && options.translation_workers <= 32, "Thread count outside the supported range");
         for (label, value) in [
             ("Stream budget", options.stream_budget),
             ("Card budget", options.card_budget),

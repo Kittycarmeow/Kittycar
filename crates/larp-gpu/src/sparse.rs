@@ -79,6 +79,14 @@ const TILE: u64 = D3D12_TILED_RESOURCE_TILE_SIZE_IN_BYTES as u64;
 /// How long a mapped chunk stands with no user before it is unmapped, in microseconds.
 const IDLE_US: u64 = 2_000_000;
 
+fn idle_grace(pressed: bool) -> u64 {
+    if pressed { 500_000 } else { IDLE_US }
+}
+
+pub(crate) fn held_bytes(class: Class) -> u64 {
+    HELD[class as usize].load(Ordering::Relaxed)
+}
+
 /// What a buffer is for, for the counts.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
@@ -440,6 +448,7 @@ struct Op {
 /// [`IDLE_US`], and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
 /// back once this submission has finished (and an ended buffer with it).
 pub(crate) fn send(host: &crate::host::Host) {
+    let grace = idle_grace(crate::cardmem::near_limit());
     let urgent = URGENT.load(Ordering::Acquire);
     let now = if urgent {
         crate::host::now_us()
@@ -449,7 +458,7 @@ pub(crate) fn send(host: &crate::host::Host) {
             return;
         }
         let now = crate::host::now_us();
-        if now < next {
+        if now < next.saturating_sub(IDLE_US - grace) {
             return;
         }
         now
@@ -481,7 +490,7 @@ pub(crate) fn send(host: &crate::host::Host) {
             MAPS[e.class as usize].fetch_add(1, Ordering::Relaxed);
         }
         while let Some(&(at, id, c)) = idle.front() {
-            if at + IDLE_US > now {
+            if at.saturating_add(grace) > now {
                 break;
             }
             idle.pop_front();
@@ -644,6 +653,12 @@ pub(crate) fn counts(class: Class) -> Counts {
 #[cfg(test)]
 mod tests {
     use super::{TileRun, coalesce_runs};
+
+    #[test]
+    fn pressure_shortens_only_the_idle_grace() {
+        assert_eq!(super::idle_grace(false), 2_000_000);
+        assert_eq!(super::idle_grace(true), 500_000);
+    }
 
     #[test]
     fn coalesce_contiguous_mapped_and_null_runs() {

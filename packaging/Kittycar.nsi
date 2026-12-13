@@ -10,14 +10,14 @@ OutFile "..\..\Kittycar-Setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Kittycar"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "1.4.2.1"
+VIProductVersion "1.4.3.0"
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "CompanyName" "xeo"
 VIAddVersionKey "FileDescription" "${APP} Setup"
-VIAddVersionKey "FileVersion" "1.4.2"
-VIAddVersionKey "ProductVersion" "1.4.2"
+VIAddVersionKey "FileVersion" "1.4.3"
+VIAddVersionKey "ProductVersion" "1.4.3"
 VIAddVersionKey "LegalCopyright" "Kittycar contributors and upstream authors. GPLv3."
-BrandingText "${APP}  1.4.2"
+BrandingText "${APP}  1.4.3"
 !define MUI_WELCOMEPAGE_TITLE "Kittycar by xeo"
 !define MUI_WELCOMEPAGE_TEXT "Install the Radeon Edition for your Windows account.$\r$\n$\r$\nClose Kittycar before updating. Your saves and settings stay in your profile.$\r$\n$\r$\nAfter setup, select your own game folder. Use Runtimes to download the required graphics components. For XeSS frame generation, install Intel XeSS too."
 !insertmacro MUI_PAGE_WELCOME
@@ -49,7 +49,7 @@ graphics_profile_present:
   CreateShortcut "$DESKTOP\Kittycar by xeo.lnk" "$INSTDIR\Kittycar-Launcher.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${KEY}" "Publisher" "xeo"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.2"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.3"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\Kittycar-Launcher.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd

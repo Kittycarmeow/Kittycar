@@ -1193,6 +1193,42 @@ static TABLES: AtomicU64 = AtomicU64::new(0);
 /// The last [`Live`] made and the count of [`BOTTOMS`] it was made at.
 static LIVE: std::sync::RwLock<Option<(u64, Arc<Live>)>> = std::sync::RwLock::new(None);
 
+// A scene can release its last BLAS without another TLAS build to refresh LIVE.
+// Lists and TLASes retain independent references. Final drops may take sparse
+// locks, so release the snapshot outside the cache lock.
+fn take_stale<T>(slot: &mut Option<(u64, Arc<T>)>, generation: u64) -> Option<Arc<T>> {
+    if slot.as_ref().is_some_and(|(version, _)| *version != generation) {
+        return slot.take().map(|(_, snapshot)| snapshot);
+    }
+    None
+}
+
+pub(crate) fn trim_stale_snapshot() {
+    if !crate::cardmem::near_limit() {
+        return;
+    }
+    let expired = {
+        let Ok(mut cache) = LIVE.try_write() else { return };
+        take_stale(&mut cache, BOTTOMS.load(Ordering::Acquire))
+    };
+    if let Some(snapshot) = expired {
+        tracing::debug!(entries = snapshot.entries, "discarding stale RT lookup snapshot");
+        drop(snapshot);
+    }
+}
+
+#[test]
+fn stale_snapshot_cleanup_preserves_in_flight_owners() {
+    let held = Arc::new(42);
+    let mut slot = Some((7, held.clone()));
+    assert!(take_stale(&mut slot, 7).is_none());
+    assert_eq!(Arc::strong_count(&held), 2);
+    drop(take_stale(&mut slot, 8));
+    assert!(slot.is_none());
+    assert_eq!(Arc::strong_count(&held), 1);
+    assert!(take_stale(&mut slot, 9).is_none());
+}
+
 /// The bottom levels alive now ([`Live`]): the one made last while no bottom level changed
 /// since, else made here (the map is locked for the reading of its entries only).
 fn live() -> Arc<Live> {

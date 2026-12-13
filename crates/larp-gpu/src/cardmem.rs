@@ -49,6 +49,13 @@ use std::time::{Duration, Instant};
 use crate::hostmem::Pool;
 
 pub(crate) mod placeline;
+mod transitions;
+
+static TRANSITION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn transition_active() -> bool {
+    TRANSITION.load(Relaxed)
+}
 
 /// What may be done with a pool's memory when the use nears the target
 /// (module comment), in the order it is done.
@@ -119,11 +126,20 @@ pub(crate) struct Figures {
 }
 
 impl Figures {
-    /// What the layer aims to stay under: the budget less a thirty-second
-    /// of it, at least [`MARGIN_LEAST`].
+    /// Ramp up transition headroom above 7.5 GiB without a step when the OS changes the budget.
     /// (LarpCity PR #5691.)
     pub(crate) fn target(&self) -> u64 {
-        self.budget.saturating_sub((self.budget / 32).max(MARGIN_LEAST))
+        let extra = self.transition_margin();
+        self.budget.saturating_sub((self.budget / 32).max(MARGIN_LEAST) + extra)
+    }
+
+    fn transition_margin(&self) -> u64 {
+        (self.budget.saturating_sub(7680 << 20) / 4).min(256 << 20)
+    }
+
+    // Reclaim idle memory before asking streaming to reduce detail.
+    fn cleanup_due(&self) -> bool {
+        self.used >= self.target().saturating_sub(self.transition_margin())
     }
 
     /// The free space the streamed textures' heaps are held at while the
@@ -158,6 +174,12 @@ struct Look {
     placed: u64,
 }
 
+static NEAR_LIMIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn near_limit() -> bool {
+    NEAR_LIMIT.load(Relaxed) || transition_active()
+}
+
 static LOOK: Mutex<Look> = Mutex::new(Look { frame: 0, at: None, figures: None, heaps: 0, placed: 0 });
 
 /// The figures of this frame and the streamed textures' heaps' bytes at the
@@ -176,10 +198,13 @@ fn refresh_look(l: &mut Look) {
     }
     let asked = ASKED.load(Relaxed);
     l.figures = crate::host::host().and_then(|h| h.video_memory()).map(|[system, used, ..]| Figures {
-        budget: if asked == 0 { system } else { system.min(asked) },
+        budget: effective_budget(system, asked),
         system,
         used,
     });
+    // Queue submission already holds locks. Publish the last sample so cleanup
+    // and compiler workers never call back into DXGI from those locks.
+    NEAR_LIMIT.store(l.figures.is_some_and(|f| f.cleanup_due()), Relaxed);
     l.heaps = crate::texheap::bytes().map_or(0, |[heaps, _]| heaps);
     l.placed = 0;
     (l.frame, l.at) = (frame, Some(Instant::now()));
@@ -311,7 +336,7 @@ pub(crate) const MOST_PRESSURE: u32 = 4;
 /// The most the card past its target raises the pressure to (far and middle
 /// bands thinned, the nearest whole).
 const CARD_OVER_MOST: u32 = 2;
-const RAISE_FRAMES: u32 = 8;
+const RAISE_FRAMES: u32 = 4;
 const LOWER_FRAMES: u32 = 450;
 const BOUNCE_FRAMES: u32 = 300;
 const MOST_BOUNCES: u32 = 3;
@@ -373,7 +398,8 @@ static PRESSURE_LEVEL: AtomicU64 = AtomicU64::new(0);
 /// The frame the pressure was last stepped in.
 static PRESSURE_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The pressure and the refusal count at its last step.
-static PRESSURE: Mutex<(Pressure, u64)> = Mutex::new((Pressure::NEW, 0));
+static PRESSURE: std::sync::LazyLock<Mutex<(Pressure, u64, transitions::Detector)>> =
+    std::sync::LazyLock::new(|| Mutex::new((Pressure::NEW, 0, transitions::Detector::default())));
 
 /// Steps the pressure once for the title's frame `frame`; called as the
 /// frame begins (`crate::frame`). A second call for the same frame does
@@ -386,12 +412,23 @@ pub(crate) fn pressure_tick(frame: u64) {
     }
     let Some((refused_total, used, budget)) = crate::pager::pressure_sample() else { return };
     let Ok(mut g) = PRESSURE.try_lock() else { return };
-    let (p, seen) = &mut *g;
+    let (p, seen, detector) = &mut *g;
+    let now = crate::host::now_ms();
+    let sample = figures();
+    let (card, limit) = sample.map_or((0, 0), |f| (f.used, f.budget));
+    let reason = detector.sample(now, crate::draw::drawn(), card, limit);
+    let active = detector.active(now);
+    let was = TRANSITION.swap(active, Relaxed);
+    if let Some(reason) = reason {
+        tracing::info!(reason, frame, card_mb = card >> 20, budget_mb = limit >> 20, "scene cleanup started");
+    } else if was && !active {
+        tracing::info!(frame, card_mb = card >> 20, budget_mb = limit >> 20, "scene cleanup finished");
+    }
     let refused = refused_total.saturating_sub(*seen);
     *seen = refused_total;
-    let card_over = figures().is_some_and(|f| f.used > f.target());
+    let card_over = sample.is_some_and(|f| f.used > f.target());
     let pool_milli = if budget == 0 { 0 } else { (u128::from(used) * 1000 / u128::from(budget)) as u64 };
-    if frame % SUMMARY_FRAMES == 0 {
+    if frame % SUMMARY_FRAMES == 0 || (card_over && frame % 90 == 0) {
         summary(p.level, used, budget, refused);
     }
     if let Some(level) = p.step(Sample { refused, pool_milli, card_over }) {
@@ -450,6 +487,10 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64) {
     tracing::info!(
         pools = %pools,
         free_in_layer_heaps_mb = free,
+        rt_structures_mb = mb(crate::sparse::held_bytes(crate::sparse::Class::Structures)),
+        rt_positions_mb = mb(crate::sparse::held_bytes(crate::sparse::Class::Positions)),
+        streamed_geometry_mb = mb(crate::sparse::held_bytes(crate::sparse::Class::Geometry)),
+        cleanup_due = f.cleanup_due(),
         card_mb = mb(f.used),
         budget_mb = mb(f.budget),
         target_mb = mb(f.target()),
@@ -522,6 +563,11 @@ fn placement_room_since(f: Figures, placed: u64, upscaler: bool) -> u64 {
     placement_cap(f.budget, upscaler).saturating_sub(f.used.saturating_add(placed))
 }
 
+/// Auto tracks the current OS budget. Explicit limits can only lower it.
+fn effective_budget(system: u64, asked: u64) -> u64 {
+    if asked == 0 { system } else { system.min(asked) }
+}
+
 /// What the copies leave on a card under [`SHARE_UNDER`] for Ray
 /// Reconstruction or frame generation, past the fifth: their own targets
 /// and input copies, and what NGX and Streamline make for themselves, which
@@ -543,7 +589,7 @@ fn placement_cap(budget: u64, upscaler: bool) -> u64 {
 /// Whether Ray Reconstruction or frame generation is on, so takes card
 /// memory of its own ([`placement_cap`]).
 fn upscaler_on() -> bool {
-    crate::rr::ready() || crate::dlssfg::generated_each() > 0
+    crate::rr::ready() || crate::dlssfg::generated_each() > 0 || crate::xefg::presents()
 }
 
 fn placement_room() -> u64 {
@@ -571,17 +617,6 @@ pub(crate) fn share_pool() -> bool {
         Some(&share) => share,
         None => figures().is_some_and(|f| *BY_BUDGET.get_or_init(|| f.budget < SHARE_UNDER)),
     })
-}
-
-/// Whether the card's budget is under [`SHARE_UNDER`] (e.g. 8 GB GPUs),
-/// independent of `LARP_ALIAS_SHARE`: used to pick smaller streamed-texture
-/// pool blocks to curb heap slack and WDDM paging near the VRAM budget.
-pub(crate) fn tight_budget() -> bool {
-    static TIGHT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    match TIGHT.get() {
-        Some(&tight) => tight,
-        None => figures().is_some_and(|f| *TIGHT.get_or_init(|| f.budget < SHARE_UNDER)),
-    }
 }
 
 /// The budget under which the alias pool's host copies share memory
@@ -695,6 +730,20 @@ mod tests {
     }
 
     #[test]
+    fn auto_follows_budget_changes_and_respects_explicit_limits() {
+        for mb in [4096u64, 8192, 11474, 9672, 9504, 11474, 16384, 24576] {
+            let system = mb << 20;
+            assert_eq!(effective_budget(system, 0), system);
+            assert_eq!(effective_budget(system, 9000 << 20), system.min(9000 << 20));
+            let f = Figures { system, budget: effective_budget(system, 0), used: 2 * GIB };
+            for upscaler in [true, false] {
+                assert_eq!(placement_room_since(f, GIB, upscaler),
+                           placement_cap(system, upscaler).saturating_sub(3 * GIB));
+            }
+        }
+    }
+
+    #[test]
     fn cards_with_room_place_as_before_with_the_upscaler_on() {
         for budget in [SHARE_UNDER, 15 * GIB, 16 * GIB, 22 * GIB, 24 * GIB] {
             assert_eq!(placement_cap(budget, true), budget / 10 * 8, "budget {} MB", budget >> 20);
@@ -764,8 +813,27 @@ mod tests {
         assert_eq!(f(5226 << 20).target() >> 20, 5226 - 5226 / 32 - 1);
         // A small budget keeps the least margin.
         assert_eq!(f(4096 << 20).target(), (4096 - 160) << 20);
-        // A large one a thirty-second.
-        assert_eq!(f(16 << 30).target(), (16 << 30) - (512 << 20));
+        // The additional transition cushion is bounded.
+        assert_eq!(f(16 << 30).target(), (16 << 30) - (768 << 20));
+        assert_eq!(f(0).target(), 0);
+    }
+
+    #[test]
+    fn mission_pressure_starts_before_exhaustion_and_protects_near_detail() {
+        let mut p = Pressure::default();
+        let early = Figures { system: 10231 << 20, budget: 10231 << 20, used: 9559 << 20 };
+        assert!(early.cleanup_due() && early.used < early.target());
+        for (budget, used) in [(9504u64, 8978u64), (9672, 9864), (10184, 10332)] {
+            let f = Figures { budget: budget << 20, system: budget << 20, used: used << 20 };
+            assert!(f.used > f.target());
+            let sample = Sample { card_over: true, refused: 0, pool_milli: 800 };
+            run(&mut p, sample, 4);
+            assert!(p.level > 0);
+            assert_eq!(adaptive_drop(p.level, 3), 0);
+        }
+        assert_eq!(p.level, CARD_OVER_MOST);
+        run(&mut p, CALM, LOWER_FRAMES * 2);
+        assert_eq!(p.level, 0);
     }
 
     #[test]
