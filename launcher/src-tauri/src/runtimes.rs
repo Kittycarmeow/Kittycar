@@ -598,7 +598,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
         .user_agent("LARP Launcher/0.1")
         .build()?;
     if let Some(id) = id {
-        ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the VODKA engine to replace its shader pack");
+        ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the Kittycar engine to replace its shader pack");
         let package = lookup(id)?;
         let current = status(root, package);
         if current.status != State::Verified {
@@ -623,7 +623,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
 }
 
 pub fn import(app: &AppHandle, root: &Path, id: &str, files: &[PathBuf]) -> Result<()> {
-    ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the VODKA engine to replace its shader pack");
+    ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the Kittycar engine to replace its shader pack");
     let package = lookup(id)?;
     let dir = root.join(package.folder);
     ensure!(!files.is_empty(), "Choose at least one runtime file");

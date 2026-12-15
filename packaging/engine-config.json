@@ -1,0 +1,7 @@
+{
+  "launch": {
+    "console": "series-s",
+    "resolution": "default",
+    "heapDirect": false
+  }
+}

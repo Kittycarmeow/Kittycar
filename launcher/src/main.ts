@@ -3868,7 +3868,7 @@ function drawUpdateUi(): void {
     banner.innerHTML = `
       <div class="update-banner-head">
         <div class="update-banner-copy">
-          <strong>VODKA engine v${esc(updateInfo.latestVersion)} is available</strong>
+          <strong>Kittycar engine v${esc(updateInfo.latestVersion)} is available</strong>
           <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
         </div>
         <div class="update-banner-actions">
@@ -3896,7 +3896,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
     if (info.updateAvailable) {
       updateDismissed = false
     } else if (manual) {
-      setNotice(`VODKA engine v${info.currentVersion} is up to date.`)
+      setNotice(`Kittycar engine v${info.currentVersion} is up to date.`)
     }
   } catch (error) {
     if (manual) setNotice(error, true)
@@ -3923,7 +3923,7 @@ async function installUpdate(): Promise<void> {
   try {
     const info = await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe })
     updateInfo = info
-    setNotice(`VODKA engine v${info.currentVersion} is ready.`)
+    setNotice(`Kittycar engine v${info.currentVersion} is ready.`)
   } catch (error) {
     setNotice(error, true)
   } finally {

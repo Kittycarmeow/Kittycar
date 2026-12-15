@@ -203,7 +203,6 @@ impl Config {
             .flat_map(|dir| {
                 [
                     dir.join("kittycar.exe"),
-                    dir.join("vodka.exe"),
                     dir.join("bin").join("kittycar.exe"),
                     dir.join("larp.exe"),
                     dir.join("bin").join("larp.exe"),
@@ -253,7 +252,7 @@ impl Config {
                 // A clean portable bundle stores no machine-specific paths in the ZIP.
                 if crate::updater::managed_root(base) {
                     for (path, relative) in [
-                        (&mut config.paths.larp_exe, "vodka.exe"),
+                        (&mut config.paths.larp_exe, "kittycar.exe"),
                         (&mut config.paths.data_dir, "data"),
                         (&mut config.paths.cache_dir, "cache"),
                     ] {

@@ -11,7 +11,7 @@ pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const API: &str = "https://api.github.com/repos/skuza-oss/vodka/releases/latest";
 const MAX_ZIP: u64 = 256 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
-const PAYLOAD: [&str; 3] = ["shader-replace", "vodka-launcher.exe", "vodka.exe"];
+const PAYLOAD: [&str; 2] = ["shader-replace", "kittycar.exe"];
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,15 +46,15 @@ struct Asset {
 pub fn cleanup_old_launcher() {}
 
 pub(crate) fn managed_root(root: &Path) -> bool {
-    root.join("vodka-portable.txt").is_file() && root.join("vodka.exe").is_file()
+    root.join("kittycar-engine.txt").is_file() && root.join("kittycar.exe").is_file()
 }
 
 fn bundled_root(base: &Path, exe: &Path) -> Result<PathBuf> {
-    ensure!(managed_root(base), "Updates are available for the portable VODKA engine bundle");
+    ensure!(managed_root(base), "Updates are available for the Kittycar engine bundle");
     let root = base.canonicalize().context("Opening the portable bundle")?;
-    let bundled = root.join("vodka.exe");
+    let bundled = root.join("kittycar.exe");
     ensure!(exe.canonicalize().ok().as_ref() == Some(&bundled),
-        "Select the bundled vodka.exe before updating");
+        "Select the bundled kittycar.exe before updating");
     Ok(root)
 }
 
@@ -74,9 +74,9 @@ fn client() -> Result<Client> {
 }
 
 fn latest(client: &Client, root: &Path) -> Result<(UpdateInfo, Asset)> {
-    let output = crate::process::command(root.join("vodka.exe")).arg("--version").output()
-        .context("Reading the installed VODKA engine version")?;
-    ensure!(output.status.success(), "Could not read the installed VODKA engine version");
+    let output = crate::process::command(root.join("kittycar.exe")).arg("--version").output()
+        .context("Reading the installed Kittycar engine version")?;
+    ensure!(output.status.success(), "Could not read the installed Kittycar engine version");
     let stdout = String::from_utf8(output.stdout)?;
     let current = stdout.trim().strip_prefix("vodka ").context("Unrecognized engine version")?;
     let body = client.get(API).send()?.error_for_status()?.text()?;
@@ -128,7 +128,7 @@ fn unpack(zip: fs::File, stage: &Path) -> Result<()> {
             continue;
         }
         let raw = entry.name();
-        if !PAYLOAD[1..].contains(&raw) && !raw.starts_with("shader-replace/") {
+        if raw != "vodka.exe" && !raw.starts_with("shader-replace/") {
             continue;
         }
         let name = entry.enclosed_name().context("Unsafe update path")?;
@@ -142,14 +142,14 @@ fn unpack(zip: fs::File, stage: &Path) -> Result<()> {
         let size = entry.size();
         total = total.checked_add(size).context("Update archive exceeds size limit")?;
         ensure!(total <= MAX_UNPACKED, "Update archive exceeds size limit");
-        let output = stage.join(&name);
+        let output = if raw == "vodka.exe" { stage.join("kittycar.exe") } else { stage.join(&name) };
         fs::create_dir_all(output.parent().context("Update file has no parent")?)?;
         let mut file = fs::File::options().write(true).create_new(true).open(output)?;
         ensure!(io::copy(&mut entry.take(size + 1), &mut file)? == size, "Update member size mismatch");
 
     }
     ensure!(has_shader && PAYLOAD[1..].iter().all(|name| stage.join(name).is_file()),
-        "The release is missing the engine, launcher, or replacement shaders");
+        "The release is missing the engine or replacement shaders");
     Ok(())
 }
 
@@ -197,7 +197,7 @@ pub fn install(app: &AppHandle, base: &Path, exe: &Path) -> Result<UpdateInfo> {
     let expected = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:"))
         .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()))
         .context("GitHub did not provide a SHA-256 digest for this release")?;
-    progress(app, "downloading", "Downloading the verified VODKA package", 0, Some(asset.size));
+    progress(app, "downloading", "Downloading the verified engine package", 0, Some(asset.size));
     let mut response = client.get(&asset.browser_download_url).send()?.error_for_status()?;
     let stage = tempfile::tempdir_in(&root)?;
     let zip_path = stage.path().join("release.zip");
@@ -215,12 +215,12 @@ pub fn install(app: &AppHandle, base: &Path, exe: &Path) -> Result<UpdateInfo> {
         progress(app, "downloading", "Downloading the VODKA package", bytes, Some(asset.size));
     }
     ensure!(bytes == asset.size && format!("{:x}", sha.finalize()).eq_ignore_ascii_case(expected),
-        "VODKA download failed SHA-256 verification");
+        "Engine download failed SHA-256 verification");
     drop(file);
     progress(app, "installing", "Installing the engine and matching shader pack", bytes, Some(bytes));
     unpack(fs::File::open(zip_path)?, stage.path())?;
     // Store the previous matched payload outside the live shader directory.
-    let backup = tempfile::Builder::new().prefix("vodka-backup-").tempdir_in(&root)?.keep();
+    let backup = tempfile::Builder::new().prefix("kittycar-engine-backup-").tempdir_in(&root)?.keep();
     crate::ensure_no_game_process(exe)?;
     swap_payload(&root, stage.path(), &backup)?;
     info.current_version = info.latest_version.clone();
@@ -246,7 +246,7 @@ mod tests {
         for name in PAYLOAD {
             fs::write(root.path().join(name), b"old").unwrap();
         }
-        for name in &PAYLOAD[..2] {
+        for name in &PAYLOAD[..1] {
             fs::write(stage.path().join(name), b"new").unwrap();
         }
         assert!(swap_payload(root.path(), stage.path(), backup.path()).is_err());
@@ -262,7 +262,9 @@ mod tests {
         let bundle = PathBuf::from(std::env::var_os("KITTYCAR_UPDATER_TEST_BUNDLE").unwrap());
         let stage = tempfile::tempdir().unwrap();
         unpack(fs::File::open(zip).unwrap(), stage.path()).unwrap();
-        let info = check(&bundle, &bundle.join("vodka.exe")).unwrap();
+        assert!(stage.path().join("kittycar.exe").is_file());
+        assert!(!stage.path().join("vodka-launcher.exe").exists());
+        let info = check(&bundle, &bundle.join("kittycar.exe")).unwrap();
         assert_eq!(info.current_version, "0.7.5");
         assert!(version(&info.latest_version).unwrap() >= version(&info.current_version).unwrap());
     }
