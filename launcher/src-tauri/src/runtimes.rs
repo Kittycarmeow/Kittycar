@@ -54,12 +54,12 @@ struct Package {
 const PACKAGES: &[Package] = &[
     Package {
         id: "shaders",
-        title: "Kittycar replacement shaders (v0.6.1)",
+        title: "VODKA v0.7.4 replacement shaders",
         detail: "Verified replacement shaders for the Radeon renderer.",
         folder: "shader-replace",
         source: Source::Archive {
-            url: "https://github.com/skuza-oss/vodka/releases/download/v0.6.1/vodka-win64.zip",
-            pin: Some("c8ad9fe90938b6ad6d34b4731242c82a784f9336a2f5aef1c100bb2020b69ec4"),
+            url: "https://github.com/skuza-oss/vodka/releases/download/v0.7.4/vodka-win64.zip",
+            pin: Some("68840b0ab0dfd82e68d96279dc5f6e663bf672932fbd152afbe37ad07d847e4b"),
         },
         members: include!(concat!(env!("OUT_DIR"), "/shader_pack.rs")),
     },
@@ -406,6 +406,7 @@ fn status(root: &Path, package: &Package) -> Status {
 pub fn list(root: Option<&Path>) -> Vec<Status> {
     PACKAGES
         .iter()
+        .filter(|package| package.id != "shaders" || !root.is_some_and(crate::updater::managed_root))
         .map(|package| {
             if let Some(root) = root {
                 status(root, package)
@@ -597,6 +598,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
         .user_agent("LARP Launcher/0.1")
         .build()?;
     if let Some(id) = id {
+        ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the VODKA engine to replace its shader pack");
         let package = lookup(id)?;
         let current = status(root, package);
         if current.status != State::Verified {
@@ -608,6 +610,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
     // kittycar: "install all" takes Kittycar's shaders and what an AMD card uses. NVIDIA's DLSS,
     // Streamline and MFG-Unlocker, and Intel's XeSS, stay single installs.
     for package in PACKAGES.iter().filter(|p| matches!(p.id, "shaders" | "agility" | "sdl" | "fsr")) {
+        if package.id == "shaders" && crate::updater::managed_root(root) { continue; }
         let current = status(root, package);
         if current.status == State::Missing
             && let Err(error) = install_one(app, &client, root, package, &current)
@@ -620,6 +623,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>) -> Result<()> {
 }
 
 pub fn import(app: &AppHandle, root: &Path, id: &str, files: &[PathBuf]) -> Result<()> {
+    ensure!(id != "shaders" || !crate::updater::managed_root(root), "Update the VODKA engine to replace its shader pack");
     let package = lookup(id)?;
     let dir = root.join(package.folder);
     ensure!(!files.is_empty(), "Choose at least one runtime file");

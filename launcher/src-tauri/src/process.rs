@@ -100,6 +100,7 @@ pub(crate) fn run_nvprofile_elevated(_exe: &Path, _root: &Path) -> bool {
 /// files (such as Victory/ReVictory or LarpCity shader packs) are mixed into
 /// Kittycar's `shader-replace/` folder.
 fn warn_foreign_shaders(config: &Config, root: &Path, output: &mut Output) {
+    if crate::updater::managed_root(root) && config.paths.shader_replace.as_os_str().is_empty() { return; }
     let Some(dir) = crate::pcsetup::resolve_shader_replace_dir(config, root) else {
         return;
     };
@@ -1097,6 +1098,45 @@ pub fn clear_shader_and_pipeline_cache(cache_dir: &Path) {
     }
 }
 
+/// Clear the user-selected cache after validating both targets.
+pub(crate) fn clear_shader_cache_manually(cache: &Path, protected: &[&Path]) -> Result<usize> {
+    ensure!(cache.is_absolute(), "Choose an absolute Shader Cache Directory");
+    let root = match cache.canonicalize() {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error).context("Opening shader cache directory"),
+    };
+    let protected: Vec<_> = protected.iter().filter(|path| !path.as_os_str().is_empty())
+        .filter_map(|path| path.canonicalize().ok()).collect();
+    let mut targets = Vec::new();
+    for name in ["shaders", "pipelines"] {
+        let path = root.join(name);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).with_context(|| format!("Checking {}", path.display())),
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            ensure!(metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+                "Cache folder {} is a redirect", path.display());
+        }
+        ensure!(metadata.is_dir() && !metadata.file_type().is_symlink(),
+            "Cache path {} is not a regular directory", path.display());
+        let resolved = path.canonicalize()?;
+        ensure!(resolved.parent() == Some(root.as_path())
+            && !protected.iter().any(|dir| dir.starts_with(&resolved) || resolved.starts_with(dir)),
+            "Cache folder {} overlaps game files, saves, or shader replacements", resolved.display());
+        targets.push(resolved);
+    }
+    for path in &targets {
+        fs::remove_dir_all(path).with_context(|| format!("Clearing {}", path.display()))?;
+    }
+    Ok(targets.len())
+}
+
 /// Clears cached shaders and compiled pipelines and marks that the next Play
 /// must recompile them before launching the game.
 pub fn mark_recompile_after_update(base: &Path, cache_dir: &Path, version: &str) {
@@ -1703,4 +1743,25 @@ fn kittycar_thread_controls() {
     assert_eq!(vars["LARP_THIN_THREADS"], cpu.min(12).to_string());
     assert_eq!(cmd.get_args().last().unwrap().to_string_lossy(), cpu.min(20).to_string());
     assert_eq!(launch.subrender_workers, 8);
+}
+
+
+#[cfg(test)]
+#[test]
+fn manual_shader_cache_clear_preserves_other_folders() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for name in ["shaders", "pipelines", "dstorage", "images", "shader-replace", "data"] {
+        let dir = root.join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("keep.txt"), b"fixture").unwrap();
+    }
+    let protected = root.join("shaders");
+    assert!(clear_shader_cache_manually(root, &[&protected]).is_err());
+    assert!(root.join("pipelines/keep.txt").exists());
+    assert_eq!(clear_shader_cache_manually(root, &[&root.join("shader-replace")]).unwrap(), 2);
+    assert_eq!(clear_shader_cache_manually(root, &[]).unwrap(), 0);
+    for name in ["dstorage", "images", "shader-replace", "data"] {
+        assert!(root.join(name).join("keep.txt").is_file());
+    }
 }

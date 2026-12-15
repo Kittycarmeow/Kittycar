@@ -1098,6 +1098,13 @@ fn backoff_refusal_with_hook(kind: RefusalKind, backoff: Duration, on_enter_wait
         return;
     }
     let epoch = kind.epoch();
+    if note_refusal(kind, epoch) {
+        kind.wait_timeout_with_hook(epoch, backoff, on_enter_wait);
+    }
+}
+
+/// Count refusals in the current generation so the initial retry burst stays fast.
+fn note_refusal(kind: RefusalKind, epoch: u64) -> bool {
     let idx = kind.spin_index();
     let should_wait = REFUSAL_SPIN.with(|cell| {
         let mut spins = cell.borrow_mut();
@@ -1112,10 +1119,7 @@ fn backoff_refusal_with_hook(kind: RefusalKind, backoff: Duration, on_enter_wait
         }
     });
     REFUSAL_SPIN_ACTIVE.set(true);
-    if !should_wait {
-        return;
-    }
-    kind.wait_timeout_with_hook(epoch, backoff, on_enter_wait);
+    should_wait
 }
 
 fn backoff_refusal_with(kind: RefusalKind, backoff: Duration) {
@@ -1123,7 +1127,19 @@ fn backoff_refusal_with(kind: RefusalKind, backoff: Duration) {
 }
 
 fn backoff_refusal(kind: RefusalKind) {
-    backoff_refusal_with(kind, REFUSAL_BACKOFF);
+    static PARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let park = *PARK.get_or_init(|| {
+        std::env::var("LARP_REFUSAL_PARK").is_ok_and(|value| {
+            matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
+        })
+    });
+    // LarpCity #6659: a timed wait can delay the game's frame thread for
+    // an entire OS timer tick on Windows. Yield once past the retry burst.
+    if park {
+        backoff_refusal_with(kind, REFUSAL_BACKOFF);
+    } else if note_refusal(kind, kind.epoch()) {
+        std::thread::yield_now();
+    }
 }
 
 /// In place of `xmem_pager_alloc_resource_map(cmds, map)`: every chunk of

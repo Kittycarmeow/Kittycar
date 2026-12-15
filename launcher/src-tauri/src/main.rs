@@ -150,6 +150,52 @@ fn start_process(
 }
 
 #[tauri::command]
+async fn clear_shader_cache(state: State<'_, Launcher>, config: Config) -> Reply<usize> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || reply(clear_configured_shader_cache(&state, config)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn clear_configured_shader_cache(state: &Launcher, config: Config) -> Result<usize> {
+    let _operation = state.operations.try_lock()
+        .map_err(|_| anyhow::anyhow!("Wait for the current launcher operation to finish"))?;
+    ensure!(!state.runner.busy(), "Close the game or finish shader preparation before clearing the cache");
+    ensure_no_game_process(&config.paths.larp_exe)?;
+
+    let paths = config.paths;
+    let adjacent_pack = paths.larp_exe.parent().unwrap_or(Path::new("")).join("shader-replace");
+    process::clear_shader_cache_manually(
+        &paths.cache_dir,
+        &[&paths.game_dir, &paths.data_dir, &paths.shader_replace, &adjacent_pack],
+    )
+}
+
+fn ensure_no_game_process(exe: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let system_root = std::env::var_os("SystemRoot").context("Finding Windows system tools")?;
+        let tool = PathBuf::from(system_root).join("System32").join("tasklist.exe");
+        let list = process::command(tool).args(["/fo", "csv", "/nh"]).output()
+            .context("Checking for running game processes")?;
+        ensure!(list.status.success(), "Could not check for running game processes");
+        let configured = exe.file_name().and_then(|name| name.to_str());
+        for name in String::from_utf8_lossy(&list.stdout).lines().filter_map(|line| {
+            line.strip_prefix('"').and_then(|line| line.split_once('"')).map(|(name, _)| name)
+        }) {
+            ensure!(
+                !name.eq_ignore_ascii_case("kittycar.exe")
+                    && !name.eq_ignore_ascii_case("larp.exe")
+                    && !configured.is_some_and(|core| name.eq_ignore_ascii_case(core)),
+                "Close the running compatibility layer before continuing"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
 fn stop_process(state: State<'_, Launcher>) -> Reply<()> {
     reply(state.runner.stop())
 }
@@ -218,8 +264,9 @@ async fn import_runtime(
 }
 
 #[tauri::command]
-async fn check_update() -> Reply<updater::UpdateInfo> {
-    async_runtime::spawn_blocking(|| reply(updater::check()))
+async fn check_update(state: State<'_, Launcher>, larp_exe: PathBuf) -> Reply<updater::UpdateInfo> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || reply(updater::check(&base, &larp_exe)))
         .await
         .map_err(|error| error.to_string())?
 }
@@ -241,7 +288,11 @@ async fn install_update(
                 !state.runner.busy(),
                 "Stop Kittycar before installing an update"
             );
-            updater::install_and_restart(&app, &state.base, &larp_exe)
+            ensure_no_game_process(&larp_exe)?;
+            let config = Config::load(&state.base)?;
+            ensure!(config.paths.shader_replace.as_os_str().is_empty(),
+                "Clear the custom Shader Replacements path to update the bundled shader pack");
+            updater::install(&app, &state.base, &larp_exe)
         })())
     })
     .await
@@ -396,6 +447,7 @@ fn main() {
             apply_larpcity_bindings,
             start_process,
             stop_process,
+            clear_shader_cache,
             runtime_status,
             install_runtimes,
             import_runtime,

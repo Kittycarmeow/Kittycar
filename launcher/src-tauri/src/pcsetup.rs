@@ -524,6 +524,11 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
 
 fn check_shader_replace(config: &Config, root: &Path) -> Check {
     let title = "Shader replacements";
+    if crate::updater::managed_root(root) && config.paths.shader_replace.as_os_str().is_empty()
+        && root.join("shader-replace").is_dir()
+    {
+        return Check::new("shaders", title, Status::Ok, "The VODKA engine updater manages the bundled shader pack.");
+    }
     let Some(dir) = resolve_shader_replace_dir(config, root) else {
         return Check::new(
             "shaders",
@@ -715,6 +720,7 @@ pub fn apply(id: &str, config: &Config, root: &Path) -> Result<String> {
             Ok("kittycar.exe now runs on the High performance GPU.".into())
         }
         "shaders" => {
+            anyhow::ensure!(!crate::updater::managed_root(root) || !config.paths.shader_replace.as_os_str().is_empty(), "The VODKA engine updater manages this shader pack");
             let dir = resolve_shader_replace_dir(config, root)
                 .context("Could not find the shader-replace folder to clean.")?;
             let audit = audit_shader_replace(&dir);

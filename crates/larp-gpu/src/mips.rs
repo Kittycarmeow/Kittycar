@@ -1728,6 +1728,12 @@ fn complete(store: &mut Store, handle: u64, r: &mut Record, c: Change) {
             )
         });
     }
+    // Adapted from VODKA v0.7.1. Leave the last complete texture published
+    // if a replacement is missing any of the requested pieces.
+    if missing != 0 && r.shown_whole && r.shown.is_some() {
+        return;
+    }
+
     // The levels it holds already, with nothing brought: no change.
     if c.new.0 == c.new.1 && r.shown.as_ref().is_some_and(|(first, ..)| *first == c.first) {
         return;
@@ -2068,10 +2074,19 @@ pub(crate) fn kept_bytes() -> u64 {
 pub(crate) fn submission() {
     static LAST_TRIM_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
     let frame = crate::frame::current();
-    if LAST_TRIM_FRAME.load(Relaxed) == frame || LAST_TRIM_FRAME.swap(frame, Relaxed) == frame {
+    if LAST_TRIM_FRAME.load(Relaxed) == frame {
         return;
     }
-    with_mips(|m| {
+    // VODKA v0.7.1 skips optional trim while streaming holds the lock.
+    let mut guard = match MIPS.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return,
+    };
+    if LAST_TRIM_FRAME.swap(frame, Relaxed) == frame {
+        return;
+    }
+    if let Some(m) = guard.as_mut() {
         m.store.trim();
         if crate::cardmem::transition_active() {
             // Only zero-user cached entries, oldest first. Bound the extra
@@ -2085,7 +2100,8 @@ pub(crate) fn submission() {
                 bytes += n;
             }
         }
-    });
+    }
+    drop(guard);
     if compact_enabled() {
         check_compaction();
     }

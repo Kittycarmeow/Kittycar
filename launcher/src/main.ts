@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { open } from '@tauri-apps/plugin-dialog'
+import { ask, open } from '@tauri-apps/plugin-dialog'
 import {
   advancedEngineFields,
   advancedGroup,
@@ -829,6 +829,9 @@ function updateChrome(): void {
   updateSyncPill()
   drawUpdateUi()
 
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action="clear-shader-cache"]')) {
+    button.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.cacheDir
+  }
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     btn.disabled = isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.larpExe
   }
@@ -2247,6 +2250,15 @@ function drawSettingsTabContent(): void {
         <h3 class="adv-section-title">${esc(t('Paths & Driver Profile'))}</h3>
         <div class="flat-rows">
           ${gameTabPathKeys.map(renderPathSettingRow).join('')}
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-label-row"><span class="setting-label">Shader Cache</span></div>
+              <p class="setting-desc">Clear all generated shaders and pipelines. The next launch rebuilds them.</p>
+            </div>
+            <div class="setting-control-cell">
+              <button type="button" class="btn sm" data-action="clear-shader-cache">Clear Shader Cache</button>
+            </div>
+          </div>
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-label-row">
@@ -3708,6 +3720,25 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       }
       break
     }
+    case 'clear-shader-cache': {
+      if (isBusyProcess() || runtimeBusy || updateInstalling || !config.paths.cacheDir) break
+      const target = config.paths.cacheDir
+      const confirmed = await ask(
+        `Clear all generated shaders and pipelines in:\n${target}\n\nThe next launch will rebuild them. Your shader pack and saves will stay in place.`,
+        { title: 'Clear Shader Cache', kind: 'warning', okLabel: 'Clear Cache', cancelLabel: 'Cancel' },
+      )
+      if (!confirmed || isBusyProcess() || runtimeBusy || updateInstalling || config.paths.cacheDir !== target) break
+      runtimeBusy = true
+      updateChrome()
+      try {
+        const cleared = await invoke<number>('clear_shader_cache', { config })
+        setNotice(cleared ? 'Shader and pipeline caches cleared. They will rebuild on the next launch.' : 'The shader cache is already empty.')
+      } finally {
+        runtimeBusy = false
+        updateChrome()
+      }
+      break
+    }
     case 'clear-logs':
       logLines = []
       updateConsoleFilterCounts()
@@ -3837,13 +3868,13 @@ function drawUpdateUi(): void {
     banner.innerHTML = `
       <div class="update-banner-head">
         <div class="update-banner-copy">
-          <strong>Kittycar v${esc(updateInfo.latestVersion)} is available</strong>
+          <strong>VODKA engine v${esc(updateInfo.latestVersion)} is available</strong>
           <small>Installed v${esc(updateInfo.currentVersion)}${esc(sizeText)} · Verified with SHA-256 from ${esc(updateInfo.source ?? 'GitHub')}</small>
         </div>
         <div class="update-banner-actions">
           <button type="button" class="btn sm ghost" data-action="dismiss-update">Later</button>
           <button type="button" class="btn sm primary" data-action="install-update"${busy ? ' disabled' : ''}>
-            <span>Update &amp; Restart</span>
+            <span>Update Engine</span>
           </button>
         </div>
       </div>`
@@ -3860,12 +3891,12 @@ async function checkForUpdates(manual: boolean): Promise<void> {
   updateChecking = true
   drawUpdateUi()
   try {
-    const info = await invoke<UpdateInfo>('check_update')
+    const info = await invoke<UpdateInfo>('check_update', { larpExe: config.paths.larpExe })
     updateInfo = info
     if (info.updateAvailable) {
       updateDismissed = false
     } else if (manual) {
-      setNotice(`Kittycar v${info.currentVersion} is up to date.`)
+      setNotice(`VODKA engine v${info.currentVersion} is up to date.`)
     }
   } catch (error) {
     if (manual) setNotice(error, true)
@@ -3890,11 +3921,14 @@ async function installUpdate(): Promise<void> {
   updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
   updateChrome()
   try {
-    await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe })
+    const info = await invoke<UpdateInfo>('install_update', { larpExe: config.paths.larpExe })
+    updateInfo = info
+    setNotice(`VODKA engine v${info.currentVersion} is ready.`)
   } catch (error) {
+    setNotice(error, true)
+  } finally {
     updateInstalling = false
     updateProgress = undefined
-    setNotice(error, true)
     updateChrome()
   }
 }
@@ -4552,6 +4586,7 @@ async function main(): Promise<void> {
 
 
   void refreshSetup()
+  if (config.paths.larpExe) void checkForUpdates(false)
 
   void invoke<Hardware>('hardware_info')
     .then(result => {

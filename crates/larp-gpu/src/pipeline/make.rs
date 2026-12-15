@@ -171,44 +171,83 @@ fn extra_retention(variant: bool) -> bool {
     true
 }
 
-static PRELOAD_RAM_CHECKS: AtomicU64 = AtomicU64::new(0);
-static PRELOAD_UNSEEN_EXHAUSTED: AtomicBool = AtomicBool::new(false);
-static PRELOAD_DRAWN_EXHAUSTED: AtomicBool = AtomicBool::new(false);
-static PRELOAD_RAM_SKIPPED: AtomicU64 = AtomicU64::new(0);
+// Adapted from VODKA v0.7.1.
+const PRELOAD_RECOVERY_MARGIN: u64 = 512 << 20;
 
-fn preload_allowed_for(tier: u8) -> bool {
-    let mode = preload_no_depth_mode();
-    let Some(floor) = preload_floor_for(mode, tier) else {
-        return false;
-    };
-    let exhausted = if tier == TIER_DRAWN {
-        &PRELOAD_DRAWN_EXHAUSTED
-    } else {
-        &PRELOAD_UNSEEN_EXHAUSTED
-    };
-    if exhausted.load(Ordering::Relaxed) {
-        PRELOAD_RAM_SKIPPED.fetch_add(1, Ordering::Relaxed);
-        return false;
-    }
+// Drawn and unseen pipelines can have different memory floors. Give
+// each group its own sampling interval so neither can use the other's
+// check. Count attempts across intervals so a delayed sample cannot
+// authorize a later interval.
+struct PreloadChecks {
+    drawn: AtomicU64,
+    shadow: AtomicU64,
+    unseen: AtomicU64,
+}
+
+impl PreloadChecks {
     const SAMPLE_STRIDE: u64 = 32;
-    if PRELOAD_RAM_CHECKS.fetch_add(1, Ordering::Relaxed).is_multiple_of(SAMPLE_STRIDE) {
-        let headroom = avail_memory_headroom();
-        if !headroom_allows_preload(headroom, floor) {
-            if !exhausted.swap(true, Ordering::Relaxed) {
-                let (commit_mb, phys_mb) = headroom.map_or((0, 0), |(c, p)| (c >> 20, p >> 20));
-                tracing::info!(
-                    tier,
-                    floor_mb = floor >> 20,
-                    avail_commit_mb = commit_mb,
-                    avail_phys_mb = phys_mb,
-                    "pipelines: RAM headroom reached preload safety floor; remaining unseen graphics_no_depth PSOs will load on demand"
-                );
+    const PAUSED: u64 = 1 << 63;
+
+    const fn new() -> Self {
+        Self { drawn: AtomicU64::new(0), shadow: AtomicU64::new(0), unseen: AtomicU64::new(0) }
+    }
+
+    fn allows(&self, tier: u8, floor: u64, sample: impl Fn() -> Option<(u64, u64)>) -> bool {
+        // The low bits count *attempts*, including skips. Retain that
+        // generation across both transitions so a delayed healthy sample
+        // cannot undo another worker's newer low-memory decision.
+        let paused_bit = Self::PAUSED;
+        let group = match tier {
+            TIER_DRAWN => &self.drawn,
+            TIER_NO_DEPTH_SHADOW => &self.shadow,
+            _ => &self.unseen,
+        };
+        let mut state = group.load(Ordering::Relaxed);
+        loop {
+            let paused = state & paused_bit != 0;
+            let mut next = (state & paused_bit) | (state.wrapping_add(1) & !paused_bit);
+            let mut headroom = None;
+            if state.is_multiple_of(Self::SAMPLE_STRIDE) {
+                headroom = sample();
+                if paused {
+                    let resume = floor.saturating_add(PRELOAD_RECOVERY_MARGIN);
+                    if headroom.is_some_and(|(commit, ram)| commit.min(ram) >= resume) {
+                        next &= !paused_bit;
+                    }
+                } else if !headroom_allows_preload(headroom, floor) {
+                    next |= paused_bit;
+                }
             }
-            PRELOAD_RAM_SKIPPED.fetch_add(1, Ordering::Relaxed);
-            return false;
+            match group.compare_exchange(state, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => {
+                    let now_paused = next & paused_bit != 0;
+                    if paused != now_paused {
+                        tracing::info!(
+                            tier, paused = now_paused, floor_mb = floor >> 20,
+                            headroom_mb = ?headroom.map(|(c, p)| (c >> 20, p >> 20)),
+                            "pipelines: graphics preload admission changed"
+                        );
+                    }
+                    return !now_paused;
+                }
+                Err(current) => state = current,
+            }
         }
     }
-    true
+}
+
+static PRELOAD_RAM_SKIPPED: AtomicU64 = AtomicU64::new(0);
+static PRELOAD_CHECKS: PreloadChecks = PreloadChecks::new();
+
+fn preload_allowed_for(tier: u8) -> bool {
+    let Some(floor) = preload_floor_for(preload_no_depth_mode(), tier) else {
+        return false;
+    };
+    let allowed = PRELOAD_CHECKS.allows(tier, floor, avail_memory_headroom);
+    if !allowed {
+        PRELOAD_RAM_SKIPPED.fetch_add(1, Ordering::Relaxed);
+    }
+    allowed
 }
 
 /// What a host pipeline is made from, and the host pipeline once made.
@@ -2509,6 +2548,22 @@ mod tests {
         assert!(!leaves(15, 12, true));
         assert!(leaves(15, 12, false));
         assert!(!leaves(11, 12, false));
+    }
+
+    #[test]
+    fn paused_preloads_resume_after_memory_recovers() {
+        let checks = PreloadChecks::new();
+        let floor = PRELOAD_DRAWN_FLOOR_BYTES;
+        assert!(!checks.allows(TIER_DRAWN, floor, || Some((floor - 1, floor))));
+        for _ in 1..PreloadChecks::SAMPLE_STRIDE {
+            assert!(!checks.allows(TIER_DRAWN, floor, || panic!("sampled early")));
+        }
+        assert!(!checks.allows(TIER_DRAWN, floor, || Some((floor, floor))));
+        for _ in 1..PreloadChecks::SAMPLE_STRIDE {
+            assert!(!checks.allows(TIER_DRAWN, floor, || panic!("sampled early")));
+        }
+        let margin = floor + PRELOAD_RECOVERY_MARGIN;
+        assert!(checks.allows(TIER_DRAWN, floor, || Some((margin, margin))));
     }
 
     #[test]

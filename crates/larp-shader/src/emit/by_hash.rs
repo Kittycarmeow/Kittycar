@@ -56,6 +56,41 @@ pub(crate) const CODE: &[Code] = include!("by_hash/code.rs");
 /// of the program in [`CODE`]: see the comment of the first.
 const DEFRAG_SCAN: &[u32] = include!("by_hash/defrag_scan.rs");
 
+// Adapted from @frizzynero (nerofrizzy/Whiskey v0.1.1), sun tiles in 2f03a2df10503cef.
+// s20 holds the OR reduction read at 0xbe8. Keep its low nibble before the load at
+// 0x1334 replaces s20. Nothing else uses s9 before the pack. s8 comes from s21 & 15
+// or 2 via readfirstlane, so shifting and adding cannot carry between fields.
+// Neither SCC result is read before the next shift at 0x1390. s46 feeds v23..v26
+// for image_store at 0x13e4. Whether that view saturates to a byte is unverified.
+const SUN_TILE_PACK: &[Code] = &[
+    Code {
+        len: 7424,
+        fnv: 0x7c6d_ae8c_1b0c_607b,
+        from: 0x1330,
+        to: 0x1334,
+        words: &[0x8709_8F14], // s_and_b32 s9, s20, 15
+        every_host: true,
+    },
+    Code {
+        len: 7424,
+        fnv: 0x7c6d_ae8c_1b0c_607b,
+        from: 0x1354,
+        to: 0x1358,
+        words: &[0x98AE_0809], // s_lshl4_add_u32 s46, s9, s8
+        every_host: true,
+    },
+];
+
+// Only the matching program's feed_code digest depends on this experiment.
+fn sun_tile_pack() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| sun_tile_requested(std::env::var("LARP_SUN_TILE_PACK").ok().as_deref()))
+}
+
+fn sun_tile_requested(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
 const S_NOP: u32 = 0xBF80_0000;
 
 /// The rules of [`CODE`] for a program's GFX10 code as stored, on this host, in the table's
@@ -66,6 +101,7 @@ pub(super) fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
 
 fn code_rules_for(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code> {
     CODE.iter()
+        .chain(SUN_TILE_PACK.iter().filter(move |r| r.len == len && r.fnv == fnv && sun_tile_pack()))
         .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
 }
@@ -782,4 +818,16 @@ mod tiled_shadow_tests {
             assert!(stripped_gone_of(h), "missing guarded form: {h:016x}");
         }
     }
+}
+
+
+#[cfg(test)]
+#[test]
+fn sun_tile_patch_uses_opt_in_cache_key() {
+    let enabled = std::env::var("LARP_SUN_TILE_PACK").ok().as_deref() == Some("1");
+    let rule = &SUN_TILE_PACK[0];
+    assert_eq!(code_rules_for(rule.len, rule.fnv).count(), if enabled { 2 } else { 0 });
+    let mut feed = Feed(blake3::Hasher::new());
+    assert_eq!(feed_code(&mut feed, rule.len, rule.fnv), enabled);
+    assert_eq!(code_rules_for(rule.len, rule.fnv ^ 1).count(), 0);
 }

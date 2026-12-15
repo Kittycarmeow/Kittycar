@@ -203,6 +203,7 @@ impl Config {
             .flat_map(|dir| {
                 [
                     dir.join("kittycar.exe"),
+                    dir.join("vodka.exe"),
                     dir.join("bin").join("kittycar.exe"),
                     dir.join("larp.exe"),
                     dir.join("bin").join("larp.exe"),
@@ -249,6 +250,19 @@ impl Config {
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
                 let mut dirty = migrate_core_exe(&mut config.paths, beside.as_deref());
+                // A clean portable bundle stores no machine-specific paths in the ZIP.
+                if crate::updater::managed_root(base) {
+                    for (path, relative) in [
+                        (&mut config.paths.larp_exe, "vodka.exe"),
+                        (&mut config.paths.data_dir, "data"),
+                        (&mut config.paths.cache_dir, "cache"),
+                    ] {
+                        if path.as_os_str().is_empty() {
+                            *path = base.join(relative);
+                            dirty = true;
+                        }
+                    }
+                }
                 let clamped = config.launch.subrender_workers.clamp(5, 8);
                 if clamped != config.launch.subrender_workers {
                     config.launch.subrender_workers = clamped;
